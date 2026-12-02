@@ -753,10 +753,12 @@ const server = https.createServer( options,
               const email = String( rawEmail || '' ) .trim() .toLowerCase();
 
               // SECURITY: Enforce maximum authentication input lengths.
-              if ( !email || typeof rawEmail !== 'string' ||
-                 email.length > 254 ||
-                 typeof password !== 'string' ||
-                 password.length > 128
+              if (
+                !email ||
+                typeof rawEmail !== 'string' ||
+                email.length > 254 ||
+                typeof password !== 'string' ||
+                password.length > 128
               ) {
                 res.writeHead( 400,
                   {
