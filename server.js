@@ -35,10 +35,19 @@ const sslKeyPath = path.join( __dirname, process.env.SSL_KEY_FILE || 'server.key
 const sslCertPath = path.join( __dirname, process.env.SSL_CERT_FILE || 'server.crt' );
 
 const options = {
-  key: fs.readFileSync(sslKeyPath), cert: fs.readFileSync(sslCertPath),
+  key: fs.readFileSync(sslKeyPath),
+  cert: fs.readFileSync(sslCertPath),
 
-  // SECURITY: TLS 1.2 or newer only
-  minVersion: 'TLSv1.2'
+  // SECURITY: TLS 1.2 or newer only.
+  minVersion: 'TLSv1.2',
+
+  // SECURITY: Maximum HTTP header size (16 KB).
+  maxHeaderSize: 16 * 1024,
+
+  // SECURITY: Prevent slow HTTP resource exhaustion.
+  requestTimeout: 30000,
+  headersTimeout: 10000,
+  keepAliveTimeout: 5000
 };
 
 // MYSQL
@@ -93,10 +102,12 @@ setInterval(() => {
 
 // REQUEST BODY SIZE LIMIT
 
+// REQUEST BODY SIZE LIMIT
+
 const MAX_BODY_BYTES = 64 * 1024;
 
 function readBody(req, res, cb) {
-  let body = '';
+  const chunks = [];
   let bytes = 0;
   let ended = false;
 
@@ -105,32 +116,115 @@ function readBody(req, res, cb) {
 
     bytes += chunk.length;
 
+    // SECURITY: Reject oversized request bodies.
     if (bytes > MAX_BODY_BYTES) {
       ended = true;
+      chunks.length = 0;
 
       res.writeHead(413, {
         'Content-Type': 'application/json'
       });
 
-      res.end(
-        JSON.stringify({
-          success: false, error: 'Request too large.'
-        })
-      );
+      res.end(JSON.stringify({
+        success: false,
+        error: 'Request too large.'
+      }));
 
       req.resume();
-
       return;
     }
 
-    body += chunk.toString();
+    chunks.push(chunk);
+  });
+
+  // SECURITY: Handle interrupted requests.
+  req.on('error', () => {
+    ended = true;
+    chunks.length = 0;
+
+    if (!res.headersSent && !res.destroyed) {
+      res.writeHead(400, {
+        'Content-Type': 'application/json'
+      });
+
+      res.end(JSON.stringify({
+        success: false,
+        error: 'Request interrupted.'
+      }));
+    }
   });
 
   req.on('end', () => {
     if (!ended) {
-      cb(body);
+      ended = true;
+      cb(Buffer.concat(chunks, bytes).toString('utf8'));
     }
   });
+}
+
+// SECURITY: Limit external API response sizes and duration.
+
+const MAX_API_RESPONSE_BYTES = 1024 * 1024;
+const API_TIMEOUT_MS = 10000;
+
+function boundedHttpsGet(url, options, callback) {
+  if (typeof options === 'function') {
+    callback = options;
+    options = {};
+  }
+
+  const { Readable } = require('stream');
+
+  const request = https.get(url, options, response => {
+    const chunks = [];
+    let bytes = 0;
+    let failed = false;
+
+    response.on('error', error => {
+      failed = true;
+      request.destroy(error);
+    });
+
+    response.on('data', chunk => {
+      if (failed) return;
+
+      bytes += chunk.length;
+
+      if (bytes > MAX_API_RESPONSE_BYTES) {
+        failed = true;
+        chunks.length = 0;
+
+        request.destroy(
+          new Error('External API response too large.')
+        );
+
+        response.destroy();
+        return;
+      }
+
+      chunks.push(chunk);
+    });
+
+    response.on('end', () => {
+      if (failed || request.destroyed) return;
+
+      clearTimeout(timer);
+
+      callback(
+        Readable.from([Buffer.concat(chunks, bytes)])
+      );
+    });
+  });
+
+  const timer = setTimeout(() => {
+    request.destroy(
+      new Error('External API request timed out.')
+    );
+  }, API_TIMEOUT_MS);
+
+  request.once('close', () => clearTimeout(timer));
+
+  return request;
 }
 
 // SECURITY HEADERS
@@ -658,7 +752,11 @@ const server = https.createServer( options,
 
               const email = String( rawEmail || '' ) .trim() .toLowerCase();
 
-              if ( !email || typeof password !== 'string'
+              // SECURITY: Enforce maximum authentication input lengths.
+              if ( !email || typeof rawEmail !== 'string' ||
+                 email.length > 254 ||
+                 typeof password !== 'string' ||
+                 password.length > 128
               ) {
                 res.writeHead( 400,
                   {
@@ -836,6 +934,7 @@ const server = https.createServer( options,
             cleanIp
           )}`;
 
+        boundedHttpsGet( censusUrl,
         https .get( geoUrl,
             geoRes => {
               let data = '';
@@ -970,6 +1069,7 @@ const server = https.createServer( options,
                 const osmUrl =
                   `https://nominatim.openstreetmap.org/search?q=${query}&format=json&addressdetails=1&limit=1&countrycodes=us`;
 
+                boundedHttpsGet( censusUrl,
                 https .get( osmUrl,
                     {
                       headers: {
@@ -1090,6 +1190,7 @@ const server = https.createServer( options,
               const censusUrl =
                 `https://geocoding.geo.census.gov/geocoder/locations/address?${params}`;
 
+              boundedHttpsGet( censusUrl,
               https .get( censusUrl,
                   {
                     headers: {
@@ -1275,6 +1376,8 @@ const server = https.createServer( options,
 
 const PORT = process.env.PORT || 8080;
 
+// SECURITY: Limit the number of incoming HTTP headers.
+server.maxHeadersCount = 100;
 server.listen( PORT,
   () => {
     console.log(
