@@ -934,8 +934,7 @@ const server = https.createServer( options,
             cleanIp
           )}`;
 
-        boundedHttpsGet( censusUrl,
-        https .get( geoUrl,
+        boundedHttpsGet( geoUrl,
             geoRes => {
               let data = '';
 
@@ -1069,8 +1068,7 @@ const server = https.createServer( options,
                 const osmUrl =
                   `https://nominatim.openstreetmap.org/search?q=${query}&format=json&addressdetails=1&limit=1&countrycodes=us`;
 
-                boundedHttpsGet( censusUrl,
-                https .get( osmUrl,
+                boundedHttpsGet( osmUrl,
                     {
                       headers: {
                         'User-Agent': process.env .APP_USER_AGENT || 'NorthCountryShop/1.0'
@@ -1191,7 +1189,6 @@ const server = https.createServer( options,
                 `https://geocoding.geo.census.gov/geocoder/locations/address?${params}`;
 
               boundedHttpsGet( censusUrl,
-              https .get( censusUrl,
                   {
                     headers: {
                       'User-Agent': 'NorthCountryShop/1.0'
