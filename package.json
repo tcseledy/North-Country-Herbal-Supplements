@@ -2,9 +2,11 @@
   "name": "securecheckout",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "server.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "start": "node server.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --check app.js && node --check security.js && node --check home.js && node --check index.js && node --check login.js && node --check signup.js"
   },
   "keywords": [],
   "author": "",
@@ -15,5 +17,8 @@
     "cookie": "^2.0.1",
     "mysql2": "^3.22.4",
     "stripe": "^22.2.0"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }
