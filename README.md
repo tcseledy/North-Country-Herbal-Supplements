@@ -52,3 +52,7 @@ This project was created as a hands-on demonstration of full-stack web developme
 ## Author
 
 Theo Cseledy
+
+## Password reset and email verification
+
+See [ACCOUNT-SECURITY.md](ACCOUNT-SECURITY.md) for setup, the additive database migration and email sender configuration. Users must verify their email before signing in. Reset links expire after 30 minutes and revoke existing sessions.

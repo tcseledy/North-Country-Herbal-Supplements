@@ -45,7 +45,7 @@ class Limiter {
 class Sessions {
   constructor({ capacity = 10000, now = Date.now } = {}) { this.entries = new Map(); this.capacity = capacity; this.now = now; }
   prune() { const now = this.now(); for (const [key, s] of this.entries) if (s.expires <= now || s.last + 1800000 <= now) this.entries.delete(key); }
-  create(userId, previous) {
+  create(userId, previous, authVersion = 0) {
     this.prune();
     if (previous) this.remove(previous);
     // Bound sessions per account as well as globally; oldest sessions are revoked.
@@ -53,7 +53,7 @@ class Sessions {
     if (own.length >= 5) this.entries.delete(own[0][0]);
     if (this.entries.size >= this.capacity) fail(503, 'Session capacity reached. Try again later.');
     const token = crypto.randomBytes(32).toString('hex');
-    this.entries.set(hash(token), { userId, expires: this.now() + 7200000, last: this.now() });
+    this.entries.set(hash(token), { userId, authVersion, expires: this.now() + 7200000, last: this.now() });
     return token;
   }
   get(token) {
@@ -63,6 +63,7 @@ class Sessions {
     if (s.expires <= this.now() || s.last + 1800000 <= this.now()) { this.remove(token); return null; }
     s.last = this.now(); return s;
   }
+  removeUser(userId) { for (const [key, session] of this.entries) if (String(session.userId) === String(userId)) this.entries.delete(key); }
   remove(token) { if (typeof token === 'string') this.entries.delete(hash(token)); }
 }
 function gate(max) {

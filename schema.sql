@@ -5,6 +5,14 @@ CREATE TABLE IF NOT EXISTS users (
   name VARCHAR(120) NOT NULL,
   email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
+  email_verified_at DATETIME NULL,
+  auth_version INT UNSIGNED NOT NULL DEFAULT 0,
+  reset_token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  reset_expires_at DATETIME NULL,
+  verification_token_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  verification_expires_at DATETIME NULL,
+  UNIQUE KEY uq_users_reset_token (reset_token_hash),
+  UNIQUE KEY uq_users_verification_token (verification_token_hash),
   UNIQUE KEY uq_users_email (email)
 ) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS orders (

@@ -62,7 +62,7 @@ ALTER TABLE orders ADD UNIQUE KEY uq_orders_payment (stripe_payment_intent_id);
 
 Do not substitute a composite or prefix index; startup rejects those. Existing null payment identifiers can remain for historical orders, but all new application orders supply an identifier. `schema.sql` does not migrate pre-existing tables. DDL has operational impact and must be reviewed against the actual schema; no live database was available or modified here.
 
-Use a dedicated app account with SELECT/INSERT on `users` and `orders`; it does not require CREATE, ALTER, DROP, FILE, GRANT OPTION or administrative privileges. Metadata visibility for its tables is needed for startup checks. Use an administrator only for provisioning and migrations. For a remote database, configure verified MySQL TLS before deployment; this code defaults to a local database and does not configure remote database TLS.
+Use a dedicated app account with SELECT/INSERT/UPDATE on `users` and SELECT/INSERT on `orders`; it does not require CREATE, ALTER, DROP, FILE, GRANT OPTION or administrative privileges. Metadata visibility for its tables is needed for startup checks. Use an administrator only for provisioning and migrations. For a remote database, configure verified MySQL TLS before deployment; this code defaults to a local database and does not configure remote database TLS.
 
 ## Deployment and monitoring requirements
 
@@ -81,3 +81,7 @@ The automated suite uses fake database/payment/address responses for application
 `npm audit fix --ignore-scripts` updated compatible dependencies, including mysql2 to 3.26.6, and reported zero known vulnerabilities afterward. This is a registry snapshot, not a guarantee of vulnerability-free software. `npm test` and `npm run check` passed after the update. Browser smoke checks confirmed the authoritative storefront prices, add-to-cart, checkout rendering and remove-cart behavior under the HTTP CSP; the preview intentionally had no Stripe credentials. Real MySQL migrations, external-service availability, live/test-mode Stripe checkout, production TLS and reverse-proxy behavior remain deployment validation tasks.
 
 Implementation references: [Stripe Node SDK webhook verification](https://github.com/stripe/stripe-node#webhook-signing), [Pwned Passwords range API](https://haveibeenpwned.com/API/v3#PwnedPasswords), [CodeQL action](https://github.com/github/codeql-action), and [setup-node](https://github.com/actions/setup-node).
+
+## Account recovery update
+
+Password reset and email verification are now implemented; see [ACCOUNT-SECURITY.md](ACCOUNT-SECURITY.md). The app now also requires UPDATE on users, the account-security schema migration, and SMTP settings for account email. The original 18-test count above describes the earlier hardening pass; the expanded suite has 29 tests.

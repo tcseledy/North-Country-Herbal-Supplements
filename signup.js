@@ -118,7 +118,7 @@
 
           alert(result.message);
 
-          window.location.href = 'login.html';
+          window.location.href = 'verify-email.html';
 
         } else {
 

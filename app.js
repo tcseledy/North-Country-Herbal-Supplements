@@ -3,15 +3,16 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const S = require('./security');
-const PRICES = Object.freeze({ 'Organic Ashwagandha': 100, "Lion's Mane Extract": 100, 'Herbal Sleep Tea Blend': 100, 'Raw Local Propolis': 100 });
-const ROUTES = { '/api/signup': 'POST', '/api/login': 'POST', '/api/logout': 'POST', '/api/location': 'GET', '/api/calculate-tax': 'POST', '/api/validate-address': 'POST', '/api/stripe-config': 'GET', '/api/catalog': 'GET', '/api/create-payment-intent': 'POST', '/api/place-order': 'POST', '/api/stripe-webhook': 'POST' };
-const PUBLIC = new Set(['/', '/home.html', '/index.html', '/login.html', '/signup.html', '/styles.css', '/home.js', '/index.js', '/login.js', '/signup.js']);
+const { createAccountSecurity } = require('./account-security');
+const PRICES = Object.freeze({ 'Organic Ashwagandha': 100, "Lion's Mane Extract": 100, 'Herbal Sleep Tea Blend': 100, 'Raw Local Propolis': 100, 'Raw Wildflower Honey': 1499, 'Organic Bee Pollen': 1999 });
+const ROUTES = { '/api/forgot-password': 'POST', '/api/reset-password': 'POST', '/api/resend-verification': 'POST', '/api/verify-email': 'POST', '/api/signup': 'POST', '/api/login': 'POST', '/api/logout': 'POST', '/api/location': 'GET', '/api/calculate-tax': 'POST', '/api/validate-address': 'POST', '/api/stripe-config': 'GET', '/api/catalog': 'GET', '/api/create-payment-intent': 'POST', '/api/place-order': 'POST', '/api/stripe-webhook': 'POST' };
+const PUBLIC = new Set(['/', '/home.html', '/index.html', '/login.html', '/signup.html', '/styles.css', '/home.js', '/index.js', '/login.js', '/signup.js', '/forgot-password.html', '/reset-password.html', '/verify-email.html', '/account.js', '/account.css']);
 const ARGON = { type: 2, memoryCost: 65536, timeCost: 3, parallelism: 1 };
 function json(res, status, data) {
   if (res.destroyed || res.writableEnded) return;
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); res.end(JSON.stringify(data));
 }
-function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.externalGet, log = entry => { if (process.stdout.writableLength < 65536) process.stdout.write(JSON.stringify(entry) + '\n'); }, sessions = new S.Sessions() }) {
+function createApp({ db, stripe, argon2, dummyHash, taxMap, config, sendMail = null, get = S.externalGet, log = entry => { if (process.stdout.writableLength < 65536) process.stdout.write(JSON.stringify(entry) + '\n'); }, sessions = new S.Sessions() }) {
   const limiter = new S.Limiter();
   const expensive = S.gate(4), outbound = S.gate(20), apiGate = S.gate(100);
   const logKey = crypto.randomBytes(32);
@@ -24,6 +25,18 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
     if (!limiter.take(key, limit, window)) { audit(req, 'rate_limit', 'warning', 429); S.fail(429, 'Too many requests. Try again later.'); }
   }
   const external = (url, headers) => outbound(() => get(url, headers));
+  const accounts = createAccountSecurity({ db, origin: config.origin, sendMail, sessions,
+    hashPassword: password => argon2.hash(password, ARGON), checkPassword: password => S.breached(password, external),
+    log: (event, severity) => log({ timestamp: new Date().toISOString(), event, severity }) });
+  async function authenticatedSession(req) {
+    const token = S.cookie(req, 'session_id'), session = sessions.get(token);
+    if (!session) return null;
+    const [rows] = await db.execute('SELECT auth_version, email_verified_at FROM users WHERE id = ?', [session.userId]);
+    if (!rows[0]?.email_verified_at || rows[0].auth_version !== session.authVersion) {
+      sessions.remove(token); return null;
+    }
+    return session;
+  }
   async function validateAddress(street, code) {
     const params = new URLSearchParams({ street, zip: code, benchmark: 'Public_AR_Current', format: 'json' });
     let match;
@@ -63,8 +76,9 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
   async function api(req, res, route) {
     const ip = req.socket.remoteAddress || '';
     const isWebhook = route === '/api/stripe-webhook';
+    if (!config.webhookSecret && (isWebhook || route === '/api/create-payment-intent')) S.fail(503, 'Payments are not configured yet. Please try again later.');
     if (!isWebhook) rate(req, `all:${ip}`, 180, 60000);
-    if (['/api/signup', '/api/login'].includes(route)) rate(req, `auth:${ip}`, 20);
+    if (['/api/signup', '/api/login', '/api/forgot-password', '/api/reset-password', '/api/resend-verification', '/api/verify-email'].includes(route)) rate(req, `auth:${ip}`, 20);
     if (['/api/create-payment-intent', '/api/place-order'].includes(route)) rate(req, `checkout:${ip}`, 30);
     if (['/api/location', '/api/validate-address'].includes(route)) rate(req, `external:${ip}`, 20);
     if (route === '/api/create-payment-intent' || route === '/api/validate-address') rate(req, 'address:global', 120, 60000);
@@ -89,11 +103,31 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
       try { body = S.object(JSON.parse(raw.toString('utf8'))); }
       catch (error) { S.fail(400, error.status ? error.message : 'Invalid JSON payload.'); }
     }
+    if (route === '/api/forgot-password' || route === '/api/resend-verification') {
+      const address = S.email(body.email);
+      rate(req, `mail-account:${S.hash(address)}`, 3);
+      rate(req, 'mail:global', 30, 60000);
+      const result = accounts.request(route === '/api/forgot-password' ? 'reset' : 'verify', address);
+      audit(req, 'account_email_requested');
+      return json(res, 200, result);
+    }
+    if (route === '/api/verify-email') {
+      const result = await accounts.verify(body.token); audit(req, 'email_verified');
+      return json(res, 200, result);
+    }
+    if (route === '/api/reset-password') {
+      const result = await expensive(() => accounts.reset(body.token, body.password));
+      S.setCookie(res, 'session_id', '', 0); audit(req, 'password_reset');
+      return json(res, 200, result);
+    }
     if (route === '/api/signup' || route === '/api/login') {
       const address = S.email(body.email);
       rate(req, `account:${S.hash(address)}`, 10);
       if (route === '/api/signup') {
         const name = S.text(body.name, 'name'); S.password(body.password);
+        accounts.ensureAvailable();
+        rate(req, `mail-account:${S.hash(address)}`, 3);
+        rate(req, 'mail:global', 30, 60000);
         await expensive(async () => {
           await S.breached(body.password, external);
           const digest = await argon2.hash(body.password, ARGON);
@@ -101,19 +135,21 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
           try { await db.execute('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)', [name, address, digest]); }
           catch (error) { if (error.code !== 'ER_DUP_ENTRY') throw error; }
         });
+        accounts.request('verify', address);
         audit(req, 'signup_processed');
-        return json(res, 200, { success: true, message: 'If this address was available, your account was created. You can now try signing in.' });
+        return json(res, 200, { success: true, message: 'If this address is eligible, a verification email will arrive shortly. Verify your email before signing in.' });
       }
       if (typeof body.password !== 'string' || !body.password.length || body.password.length > 128) S.fail(400, 'Invalid login request.');
       const user = await expensive(async () => {
-        const [rows] = await db.execute('SELECT id, name, email, password_hash FROM users WHERE email = ?', [address]);
+        const [rows] = await db.execute('SELECT id, name, email, password_hash, email_verified_at, auth_version FROM users WHERE email = ?', [address]);
         let match = false;
         try { match = await argon2.verify(rows[0]?.password_hash || dummyHash, body.password); }
         catch { await argon2.verify(dummyHash, body.password); }
         return rows[0] && match ? rows[0] : null;
       });
       if (!user) { audit(req, 'login_failed', 'warning', 401); S.fail(401, 'Invalid email or password.'); }
-      S.setCookie(res, 'session_id', sessions.create(user.id, S.cookie(req, 'session_id')));
+      if (!user.email_verified_at) S.fail(403, 'Verify your email before signing in. Use the verification link or request a new one.');
+      S.setCookie(res, 'session_id', sessions.create(user.id, S.cookie(req, 'session_id'), user.auth_version));
       audit(req, 'login_succeeded');
       return json(res, 200, { success: true, message: 'Authenticated!', user: { name: user.name, email: user.email } });
     }
@@ -127,7 +163,7 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
       let token = S.cookie(req, 'checkout_id');
       if (!/^[a-f0-9]{64}$/.test(token)) token = crypto.randomBytes(32).toString('hex');
       S.setCookie(res, 'checkout_id', token, 86400);
-      return json(res, 200, { publishableKey: config.publishableKey });
+      return json(res, 200, { publishableKey: config.webhookSecret ? config.publishableKey : null, message: config.webhookSecret ? undefined : 'Payments are not configured yet. Please try again later.' });
     }
     if (route === '/api/location') {
       if (!config.geoKey) S.fail(503, 'Geolocation is unavailable.');
@@ -153,7 +189,7 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
       if (typeof body.checkoutAttempt !== 'string' || !/^[a-f0-9-]{36}$/.test(body.checkoutAttempt)) S.fail(400, 'Invalid checkout attempt.');
       const customer = S.object(body.customer);
       const contact = { name: S.text(customer.name, 'name'), email: S.email(customer.email), street: S.text(customer.street, 'street', 200), city: S.text(customer.city, 'city'), state: S.text(customer.state, 'state', 50) };
-      const code = S.zip(body.zipCode), user = sessions.get(S.cookie(req, 'session_id'));
+      const code = S.zip(body.zipCode), user = await authenticatedSession(req);
       const token = S.cookie(req, 'checkout_id');
       if (!user && !/^[a-f0-9]{64}$/.test(token)) S.fail(409, 'Reload checkout before starting payment.');
       const owner = user ? { userId: String(user.userId) } : { guestHash: S.hash(token) };
@@ -174,7 +210,7 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
     if (route === '/api/place-order') {
       if (typeof body.paymentIntentId !== 'string' || !/^pi_[A-Za-z0-9]{1,200}$/.test(body.paymentIntentId)) S.fail(400, 'Invalid payment confirmation.');
       const payment = await stripe.paymentIntents.retrieve(body.paymentIntentId), meta = payment.metadata || {};
-      const user = sessions.get(S.cookie(req, 'session_id')), token = S.cookie(req, 'checkout_id');
+      const user = await authenticatedSession(req), token = S.cookie(req, 'checkout_id');
       const owns = meta.userId ? user && String(user.userId) === meta.userId : /^[a-f0-9]{64}$/.test(token) && meta.guestHash === S.hash(token);
       if (meta.app !== 'north-country-demo' || !owns) { audit(req, 'payment_ownership_rejected', 'warning', 403); S.fail(403, 'Payment does not belong to this checkout.'); }
       const result = await recordOrder(payment); audit(req, 'order_recorded'); return json(res, 200, result);
@@ -185,6 +221,10 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
     try {
       // Parse before CSRF checks; never trust Host or forwarding headers to establish the allowed origin.
       const route = req.url.split('?')[0];
+      if (['/forgot-password.html', '/reset-password.html', '/verify-email.html'].includes(route)) {
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; script-src-attr 'none'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+      }
       if (req.rawHeaders.length / 2 > 100) S.fail(431, 'Too many headers.');
       if (Object.hasOwn(ROUTES, route)) {
         if (req.method !== ROUTES[route]) { res.setHeader('Allow', ROUTES[route]); S.fail(405, 'Method not allowed.'); }
@@ -205,6 +245,6 @@ function createApp({ db, stripe, argon2, dummyHash, taxMap, config, get = S.exte
       json(res, status, { success: false, error: message, message });
     }
   }
-  return { handler, sessions, validateAddress, recordOrder };
+  return { handler, sessions, validateAddress, recordOrder, accounts };
 }
 module.exports = { createApp, ARGON, PRICES };

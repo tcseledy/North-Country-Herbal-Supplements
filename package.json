@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test",
-    "check": "node --check server.js && node --check app.js && node --check security.js && node --check home.js && node --check index.js && node --check login.js && node --check signup.js"
+    "check": "node --check server.js && node --check app.js && node --check security.js && node --check home.js && node --check index.js && node --check login.js && node --check signup.js && node --check account-security.js && node --check mailer.js && node --check account.js"
   },
   "keywords": [],
   "author": "",
@@ -16,6 +16,7 @@
     "argon2": "^0.44.0",
     "cookie": "^2.0.1",
     "mysql2": "^3.22.4",
+    "nodemailer": "^10.6.6",
     "stripe": "^22.2.0"
   },
   "engines": {

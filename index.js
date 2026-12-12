@@ -6,7 +6,7 @@
     const stripeReady = fetch('/api/stripe-config')
       .then(r => r.json())
       .then(cfg => {
-        if (!cfg.publishableKey || typeof Stripe !== 'function') throw new Error('Card payments are not configured.');
+        if (!cfg.publishableKey || typeof Stripe !== 'function') throw new Error(cfg.message || 'Card payments are not configured.');
         stripe = Stripe(cfg.publishableKey);
         elements = stripe.elements();
         cardElement = elements.create('card', {
