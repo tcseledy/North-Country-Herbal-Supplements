@@ -534,7 +534,29 @@ const server = https.createServer( options,
 
       setSecurityHeaders(res);
 
-      const requestPath = req.url.split('?')[0];
+      // SECURITY: Prevent caching of sensitive API responses.
+      if (requestPath.startsWith('/api/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      }
+      
+      // SECURITY: Validate request origins to prevent CSRF.
+      if (req.method === 'POST' && requestPath.startsWith('/api/')) {
+      const allowedOrigin =
+            process.env.APP_ORIGIN || 'https://localhost:8080';
+
+      if (req.headers.origin !== allowedOrigin) {
+            console.warn('[SECURITY] Rejected request origin');
+
+          res.writeHead(403, {
+            'Content-Type': 'application/json'
+            });
+
+            return res.end(JSON.stringify({
+       f       success: false,
+              error: 'Forbidden request origin.'
+            }));
+        }
+      }
 
       const clientIp = ( req.socket.remoteAddress || '' ).replace( '::ffff:', '' );
 
