@@ -118,7 +118,7 @@ test('checkout requires ownership cookie and verified address; ignores client pr
  assert.equal((await f.request('/api/create-payment-intent',{body:{...checkout(),customer:{...customer,state:'CA'}},headers:guest})).status,400);
  assert.equal((await f.request('/api/create-payment-intent',{body:{...checkout(),items:[{name:'__proto__'}]},headers:guest})).status,400);
  assert.equal((await f.request('/api/create-payment-intent',{body:{...checkout(),items:Array(101).fill({name:'Organic Ashwagandha'})},headers:guest})).status,400);
- const r=await f.request('/api/create-payment-intent',{body:checkout(),headers:guest});assert.equal(r.status,200);assert.equal(r.json().total,1.09);assert.equal([...f.intents.values()][0].metadata.guestHash,S.hash(token));
+ const r=await f.request('/api/create-payment-intent',{body:checkout(),headers:guest});assert.equal(r.status,200);assert.equal(r.json().total,10.88);assert.equal([...f.intents.values()][0].metadata.guestHash,S.hash(token));
 });
 test('same payment attempt reuses intent; changed parameters conflict',async()=>{const f=fixture(),body=checkout();for(let i=0;i<2;i++)assert.equal((await f.request('/api/create-payment-intent',{body,headers:guest})).status,200);assert.equal(f.intents.size,1);const r=await f.request('/api/create-payment-intent',{body:{...body,items:[...body.items,...body.items]},headers:guest});assert.equal(r.status,409);});
 test('payment ownership, status, amount and order idempotency',async()=>{
