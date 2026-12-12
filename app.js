@@ -4,7 +4,14 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const S = require('./security');
 const { createAccountSecurity } = require('./account-security');
-const PRICES = Object.freeze({ 'Organic Ashwagandha': 100, "Lion's Mane Extract": 100, 'Herbal Sleep Tea Blend': 100, 'Raw Local Propolis': 100, 'Raw Wildflower Honey': 1499, 'Organic Bee Pollen': 1999 });
+const PRICES = Object.freeze({
+    'Organic Ashwagandha': 999,
+    "Lion's Mane Extract": 1250,
+    'Herbal Sleep Tea Blend': 1499,
+    'Raw Local Propolis': 999,
+    'Raw Wildflower Honey': 1499,
+    'Organic Bee Pollen': 1999
+});
 const ROUTES = { '/api/forgot-password': 'POST', '/api/reset-password': 'POST', '/api/resend-verification': 'POST', '/api/verify-email': 'POST', '/api/signup': 'POST', '/api/login': 'POST', '/api/logout': 'POST', '/api/location': 'GET', '/api/calculate-tax': 'POST', '/api/validate-address': 'POST', '/api/stripe-config': 'GET', '/api/catalog': 'GET', '/api/create-payment-intent': 'POST', '/api/place-order': 'POST', '/api/stripe-webhook': 'POST' };
 const PUBLIC = new Set(['/', '/home.html', '/index.html', '/login.html', '/signup.html', '/styles.css', '/home.js', '/index.js', '/login.js', '/signup.js', '/forgot-password.html', '/reset-password.html', '/verify-email.html', '/account.js', '/account.css']);
 const ARGON = { type: 2, memoryCost: 65536, timeCost: 3, parallelism: 1 };

@@ -2,7 +2,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const taxMap = new Map();
-for (const filename of fs.readdirSync(__dirname).filter(file => /^TAXRATES_ZIP5_.*\.csv$/.test(file))) {
+const taxFiles = fs.readdirSync(__dirname).filter(file => /^TAXRATES_ZIP5_.*\.csv$/.test(file));
+
+console.log(`Found ${taxFiles.length} tax file(s). Loading...`);
+
+for (const filename of taxFiles) {
   const lines = fs.readFileSync(path.join(__dirname, filename), 'utf8').replace(/^\uFEFF/, '').trim().split(/\r?\n/);
   const headers = lines.shift().split(',').map(v => v.trim());
   const positions = ['ZipCode', 'State', 'TaxRegionName', 'EstimatedCombinedRate'].map(name => headers.indexOf(name));
@@ -16,4 +20,5 @@ for (const filename of fs.readdirSync(__dirname).filter(file => /^TAXRATES_ZIP5_
   }
 }
 if (!taxMap.size) throw new Error('Tax dataset is missing.');
+console.log(`Tax map ready: ${taxMap.size} ZIP codes indexed.`);
 module.exports = taxMap;

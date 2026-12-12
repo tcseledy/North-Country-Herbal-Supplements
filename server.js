@@ -52,8 +52,8 @@ async function main() {
   server.maxHeadersCount = 101; server.maxConnections = 500; server.maxRequestsPerSocket = 100;
   server.setTimeout(30000, socket => socket.destroy());
   const cleanup = setInterval(() => app.sessions.prune(), 60000); cleanup.unref();
-  server.listen(Number(process.env.PORT || 8080), process.env.BIND_HOST || '127.0.0.1', () => {
-    process.stdout.write(JSON.stringify({ timestamp: new Date().toISOString(), event: 'server_started' }) + '\n');
+    server.listen(Number(process.env.PORT || 8080), process.env.BIND_HOST || '127.0.0.1', () => {
+    console.log(`Server running at ${config.origin}`);
   });
   for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => { server.close(async () => { await app.accounts.drain(); await db.end(); process.exit(0); }); setTimeout(() => process.exit(1), 10000).unref(); });
 }
