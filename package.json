@@ -16,7 +16,7 @@
     "argon2": "^0.44.0",
     "cookie": "^2.0.1",
     "mysql2": "^3.22.4",
-    "nodemailer": "^10.6.6",
+    "nodemailer": "^10.6.7",
     "stripe": "^22.2.0"
   },
   "engines": {
