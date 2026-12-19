@@ -13,7 +13,7 @@
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "argon2": "^0.44.0",
+    "argon2": "^0.45.3",
     "cookie": "^2.0.1",
     "mysql2": "^3.22.4",
     "nodemailer": "^10.6.6",
